@@ -10,7 +10,9 @@ if (!fs.existsSync(apiPhpPath)) {
   process.exit(1);
 }
 
-const apiContent = fs.readFileSync(apiPhpPath, 'utf8');
+// 统一行尾为 LF，保证 Windows / Linux 生成的产物逐字节一致。
+// 否则 core.autocrlf=true 的机器会生成 \r\n 转义，CI（Linux）重新生成时必然产生 diff。
+const apiContent = fs.readFileSync(apiPhpPath, 'utf8').replace(/\r\n/g, '\n');
 
 const match = apiContent.match(/define\('UNRAID_API_VERSION',\s*'([^']+)'\);/);
 if (!match) {
