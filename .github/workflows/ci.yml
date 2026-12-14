@@ -1,0 +1,31 @@
+name: Lint & Test
+
+# 轻量质量门：只跑静态检查和单元测试，不构建 APK、不创建 Release。
+# 与 build-apk.yml 完全独立，因此测试失败不会阻断发版，也不会消耗版本号。
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint-and-test:
+    name: ESLint + Jest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Install Dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Jest
+        run: npm test -- --ci
