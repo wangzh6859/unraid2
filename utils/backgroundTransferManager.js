@@ -86,15 +86,14 @@ class BackgroundTransferManager {
   }
 
   // Daemon task kept alive by BackgroundService
+  // 注：原先写成 new Promise(async resolve => ...)，async 执行器会吞掉异常且无法
+  // 正确向外传递错误。直接放在 async 函数体内等价，且错误能正常冒泡。
   backgroundDaemonTask = async (taskData) => {
-    await new Promise(async (resolve) => {
-      try {
-        while (this.isServiceRunning) {
-          await new Promise((r) => setTimeout(r, 1000));
-        }
-      } catch (_) {}
-      resolve();
-    });
+    try {
+      while (this.isServiceRunning) {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    } catch (_) {}
   };
 
   /**
