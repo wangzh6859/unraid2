@@ -73,6 +73,11 @@ jobs:
       - name: Install Dependencies
         run: npm install --no-audit --no-fund
 
+      # 增量 TypeScript：目前只检查 .ts/.tsx（当前仅 utils/apiClient.ts）
+      # allowJs + checkJs:false 让存量 .js 页面不受影响，避免一次性大迁移
+      - name: TypeScript
+        run: npm run typecheck
+
       - name: ESLint
         run: npm run lint
 

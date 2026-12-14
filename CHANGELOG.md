@@ -4,6 +4,29 @@
 
 ---
 
+## [v1.5.270] - 2026-12-14
+> **核心主题**：增量引入 TypeScript，先把最核心的请求层纳管，为后续逐步替换页面打底。
+
+### 🧩 1. 增量 TypeScript（不一次性大迁移）
+- 新增 `tsconfig.json`：继承 `expo/tsconfig.base`，`allowJs: true` + **`checkJs: false`**。
+  - 意思是：**只检查 `.ts` / `.tsx` 文件，现有 20+ 个 `.js` 页面完全不受影响**。
+  - 这就避免了「一上 TypeScript 就几百个报错、被迫停摆」的常见翻车。
+- 新增 `typecheck` 脚本（`tsc --noEmit`），CI 在 ESLint 之前执行。
+- 新增依赖：`typescript ^5.3.3`、`@types/react ~18.2.45`。
+
+### 🔌 2. 首个迁移模块：`utils/apiClient.js` → `.ts`
+- 选它的原因：它是所有网络请求的入口，也是上一轮「断联」问题的所在地；把类型写实能直接防止状态码、失败类型这些字段被误用。
+- 错误对象增加 `ApiError` 类型（`status` / `isHttpError` / `isNetworkError` / `responseBody`），日志条目有 `RequestLogEntry` 类型。
+- 全局标记 `_originalFetch` / `_apiNetworkInterceptorInstalled` 显式声明，不再靠隐式全局变量。
+- 顺手删掉两个从未被读取的死变量 `lastAppState`、`appResumedTimestamp`（ESLint 之前一直在报 warning）。
+- 所有 import 都是无扩展名写法，Metro / Jest 自动解析 `.ts`，**无需改动任何调用方**。
+
+### 📌 升级提示
+- 本次为**纯工程改动**，不涉及 `api.php`，服务端无需更新。
+- App 运行时行为不变。
+
+---
+
 ## [v1.5.269] - 2026-12-14
 > **核心主题**：新增连接诊断页，让「断联」从靠猜变成看数据；服务端 `status` 加 2 秒缓存提升实时响应速度。
 
