@@ -2,14 +2,16 @@
 /**
  * =========================================================================
  * Unraid Mobile Manager - Backend API (api.php)
- * Version: 2026.12.14.03
+ * Version: 2026.12.14.04
  * Release: 2026-12-14
  * =========================================================================
  */
-define('UNRAID_API_VERSION', '2026.12.14.03');
+define('UNRAID_API_VERSION', '2026.12.14.04');
 
 @ob_start();
-@ini_set('max_execution_time', '0');
+// 原来是不限时（0）。一旦 hdparm / virsh 之类的外部命令卡住，PHP 进程会永久挂起不释放，
+// 而 Unraid 的 php-fpm 子进程数量有限，挂住几个后续请求就会排队超时。给一个足够宽的上限。
+@ini_set('max_execution_time', '300');
 @ini_set('max_input_time', '0');
 @ini_set('memory_limit', '512M');
 @ini_set('zlib.output_compression', 'Off');

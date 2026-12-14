@@ -20,6 +20,9 @@ export default function StorageDetailsScreen({ navigation }) {
 
   const [disks, setDisks] = useState([]);
   const prevDiskIo = useRef({});
+  // 防重入：本页此前没有并发守卫，1s 轮询 + 6s 超时会堆叠出多个并行的 status 请求，
+  // 而 status 在服务端要跑 df / hdparm / docker ps / virsh，堆积后必然拖到超时。
+  const isFetchingStorageRef = useRef(false);
   const [diskSpeeds, setDiskSpeeds] = useState({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -80,6 +83,8 @@ export default function StorageDetailsScreen({ navigation }) {
   };
 
   const fetchStorageData = async () => {
+    if (isFetchingStorageRef.current) return;
+    isFetchingStorageRef.current = true;
     try {
       const savedUrl = await AsyncStorage.getItem('@server_url');
       const savedToken = await AsyncStorage.getItem('@api_token');
@@ -116,6 +121,7 @@ export default function StorageDetailsScreen({ navigation }) {
     } catch (error) {
       console.log(error);
     } finally {
+      isFetchingStorageRef.current = false;
       setLoading(false);
       setParityLoading(false);
     }
@@ -135,7 +141,8 @@ export default function StorageDetailsScreen({ navigation }) {
   useFocusEffect(
     useCallback(() => {
       fetchStorageData();
-      const interval = setInterval(fetchStorageData, 1000);
+      // 2s 一次：status 是重接口，1s 轮询会让服务端长期满载
+      const interval = setInterval(fetchStorageData, 2000);
       return () => clearInterval(interval);
     }, [])
   );

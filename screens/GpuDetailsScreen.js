@@ -109,7 +109,7 @@ export default function GpuDetailsScreen({ navigation, route }) {
       fetchData(true);
       const timer = setInterval(() => {
         fetchData(true);
-      }, 1000);
+      }, 2000);   // 2s：降低服务端负载，1s 轮询会让 metrics_detail 长期满载
       return () => clearInterval(timer);
     }, [fetchData])
   );

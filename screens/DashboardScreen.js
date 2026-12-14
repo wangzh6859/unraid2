@@ -126,6 +126,9 @@ export default function DashboardScreen({ navigation }) {
   const [syslogCopiedToast, setSyslogCopiedToast] = useState(false);
   const syslogScrollRef = useRef(null);
   const isFetchingServerDataRef = useRef(false);
+  // 连续失败计数：单次超时不足以判定离线（服务端 status 要跑 df/hdparm/docker ps/virsh，偶发变慢是正常的）
+  const consecutiveFailuresRef = useRef(0);
+  const offlineSkipTickRef = useRef(0);
 
   // 通知中心与系统时钟状态
   const [notifications, setNotifications] = useState([]);
@@ -259,6 +262,8 @@ export default function DashboardScreen({ navigation }) {
       checkAndSyncServerApi(savedUrl, savedToken);
 
       const data = await apiFetchJson(`${savedUrl}/api.php?token=${savedToken}&action=status`, {}, 8000, 1);
+      consecutiveFailuresRef.current = 0;
+      offlineSkipTickRef.current = 0;
       setServerStatus('online');
 
       // 若此前正处于唤醒轮询等待中，服务器已恢复上线
@@ -333,7 +338,11 @@ export default function DashboardScreen({ navigation }) {
         prevNetwork.current = { rx: data.network.rx_bytes, tx: data.network.tx_bytes, time: now };
       }
     } catch (error) {
-      setServerStatus('offline');
+      // 连续 3 次失败才判定离线：偶发一次超时不该让首页闪成红色
+      consecutiveFailuresRef.current += 1;
+      if (consecutiveFailuresRef.current >= 3) {
+        setServerStatus('offline');
+      }
     } finally {
       isFetchingServerDataRef.current = false;
     }
@@ -599,10 +608,22 @@ export default function DashboardScreen({ navigation }) {
     };
   }, []);
 
+  // 轮询策略：
+  // - 正常 2s 一次。原来 1s 一次会让服务端 status（df + hdparm×磁盘数 + docker ps + virsh）
+  //   长期处于高负载，单次响应被拖到超时线附近，反而更容易「断联」。
+  // - 判定离线后自动降频到 6s，不再对已经吃力的服务器持续施压。
   useFocusEffect(
     useCallback(() => {
+      consecutiveFailuresRef.current = 0;
+      offlineSkipTickRef.current = 0;
       fetchServerData(true);
-      const interval = setInterval(() => fetchServerData(false), 1000);
+      const interval = setInterval(() => {
+        if (consecutiveFailuresRef.current >= 3) {
+          offlineSkipTickRef.current += 1;
+          if (offlineSkipTickRef.current % 3 !== 0) return;
+        }
+        fetchServerData(false);
+      }, 2000);
       return () => clearInterval(interval);
     }, [])
   );
