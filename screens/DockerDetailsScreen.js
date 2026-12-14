@@ -2227,9 +2227,6 @@ export default function DockerDetailsScreen({ navigation, route }) {
 }
 
 const createStyles = (colors, isDark) => StyleSheet.create({
-  tabBtnUpdateActive: {
-    borderColor: '#f59e0b',
-  },
   checkUpdatesBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2894,16 +2891,6 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     color: colors.sub,
     fontSize: 12,
     marginTop: 2,
-  },
-  logActionBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: isDark ? '#151d2e' : '#f1f5f9',
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   logSearchBar: {
     flexDirection: 'row',
