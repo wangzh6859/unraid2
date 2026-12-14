@@ -2,11 +2,11 @@
 /**
  * =========================================================================
  * Unraid Mobile Manager - Backend API (api.php)
- * Version: 2026.09.18.10
- * Release: 2026-09-18
+ * Version: 2026.12.14.03
+ * Release: 2026-12-14
  * =========================================================================
  */
-define('UNRAID_API_VERSION', '2026.09.18.10');
+define('UNRAID_API_VERSION', '2026.12.14.03');
 
 @ob_start();
 @ini_set('max_execution_time', '0');

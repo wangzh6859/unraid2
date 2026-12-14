@@ -15,6 +15,9 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          # 版本守卫需要 api.php 的完整提交历史来判断「最后改动日期」
+          fetch-depth: 0
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -26,10 +29,46 @@ jobs:
       - name: PHP Syntax Check
         run: php -l api.php
 
+      # 版本守卫：api.php 改了就必须同步 UNRAID_API_VERSION
+      # 原因：App 用 `srvVer < BUNDLED_API_VERSION` 判断是否推送服务端更新。
+      # 常量长期不涨 → 判断永远为假 → 自动同步彻底失效，服务端永远停在老代码。
+      - name: API Version Guard
+        run: |
+          set -euo pipefail
+          API_VER=$(grep -oP "define\('UNRAID_API_VERSION',\s*'\K[0-9.]+" api.php)
+          echo "api.php UNRAID_API_VERSION = $API_VER"
+
+          if ! echo "$API_VER" | grep -qE '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]{2}$'; then
+            echo "::error::版本号格式必须是 YYYY.MM.DD.NN（各段定宽）——App 用字符串比较大小，位数不齐会判错。"
+            exit 1
+          fi
+
+          LAST_TOUCH=$(git log -1 --format=%ad --date=format:%Y.%m.%d -- api.php)
+          API_DATE=$(echo "$API_VER" | cut -d. -f1-3)
+          echo "api.php 最后改动日期 = $LAST_TOUCH"
+
+          if [ "$LAST_TOUCH" != "$API_DATE" ]; then
+            echo "::error::api.php 已修改，但 UNRAID_API_VERSION 仍为 $API_VER（日期段 $API_DATE ≠ $LAST_TOUCH）。请把版本号更新为当天日期。"
+            exit 1
+          fi
+          echo "✅ 版本号与 api.php 最后改动日期一致"
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 18
+
+      # 防止有人改了 api.php 却忘了重新生成打包副本
+      - name: Bundled API Up-to-date
+        run: |
+          set -euo pipefail
+          node scripts/sync-bundled-api.js
+          if ! git diff --quiet -- utils/bundledApi.js; then
+            echo "::error::utils/bundledApi.js 与 api.php 不同步。请在本地执行 node scripts/sync-bundled-api.js 并提交。"
+            git diff --stat -- utils/bundledApi.js
+            exit 1
+          fi
+          echo "✅ utils/bundledApi.js 与 api.php 一致"
 
       - name: Install Dependencies
         run: npm install --no-audit --no-fund
