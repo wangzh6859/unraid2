@@ -1304,10 +1304,13 @@ export default function FilesScreen({ navigation }) {
   // Download Manager
   // =========================================================================
   const handleDownload = async (item) => {
+    // taskId 必须在 try 外声明：catch 分支需要用它回写失败状态，
+    // 若声明在 try 块内（const 为块级作用域）会导致下载失败时抛
+    // ReferenceError 红屏，反而掩盖真实的失败原因。
+    const taskId = 'dl_' + Date.now();
     try {
       const dir = await getDownloadDir();
       setPreviewItem(null);
-      const taskId = 'dl_' + Date.now();
       const newTask = {
         id: taskId,
         name: item.name,
