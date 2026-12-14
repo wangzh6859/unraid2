@@ -28,6 +28,7 @@ import CpuDetailsScreen from '../screens/CpuDetailsScreen';
 import MemoryDetailsScreen from '../screens/MemoryDetailsScreen';
 import GpuDetailsScreen from '../screens/GpuDetailsScreen';
 import NetworkDetailsScreen from '../screens/NetworkDetailsScreen';
+import DiagnosticsScreen from '../screens/DiagnosticsScreen';
 
 /**
  * 安装一个假的 fetch。
@@ -105,6 +106,7 @@ const CASES = [
   ['MemoryDetailsScreen 内存', MemoryDetailsScreen, { navigation, route: route() }],
   ['GpuDetailsScreen GPU', GpuDetailsScreen, { navigation, route: route() }],
   ['NetworkDetailsScreen 网络', NetworkDetailsScreen, { navigation, route: route() }],
+  ['DiagnosticsScreen 连接诊断', DiagnosticsScreen, { navigation }],
 ];
 
 describe.each(CASES)('%s', (_label, Screen, props) => {

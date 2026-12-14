@@ -3,6 +3,38 @@ import { NativeModules, AppState } from 'react-native';
 let lastAppState = 'active';
 let appResumedTimestamp = Date.now();
 
+// -------------------------------------------------------------
+// 请求诊断日志（内存环形缓冲，仅保留最近 50 条，不落盘）
+// 目的：连接不稳时能看到「哪次请求、花了多久、什么错」，而不是靠猜。
+// -------------------------------------------------------------
+const REQUEST_LOG_LIMIT = 50;
+const requestLog = [];
+
+function sanitizeLogUrl(url) {
+  try {
+    // Token 绝不能进日志
+    return String(url)
+      .replace(/([?&]token=)[^&]*/gi, '$1***')
+      .slice(0, 240);
+  } catch (_) {
+    return '(invalid url)';
+  }
+}
+
+function pushRequestLog(entry) {
+  requestLog.push({ at: Date.now(), ...entry });
+  if (requestLog.length > REQUEST_LOG_LIMIT) requestLog.shift();
+}
+
+/** 返回最新的日志在前 */
+export function getRequestLog() {
+  return requestLog.slice().reverse();
+}
+
+export function clearRequestLog() {
+  requestLog.length = 0;
+}
+
 /**
  * Evicts and resets OkHttp's connection pool and cancel any hung requests in native layer
  */
@@ -39,6 +71,7 @@ export async function apiFetch(url, options = {}, timeoutMs = 6000, maxRetries =
   let lastError = null;
 
   while (attempt <= maxRetries) {
+    const startedAt = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -76,8 +109,23 @@ export async function apiFetch(url, options = {}, timeoutMs = 6000, maxRetries =
       if (options.signal && onCallerAbort) {
         options.signal.removeEventListener('abort', onCallerAbort);
       }
+      pushRequestLog({
+        url: sanitizeLogUrl(finalUrl),
+        ms: Date.now() - startedAt,
+        status: res.status,
+        ok: res.ok,
+        attempt: attempt + 1,
+      });
       return res;
     } catch (err) {
+      pushRequestLog({
+        url: sanitizeLogUrl(finalUrl),
+        ms: Date.now() - startedAt,
+        status: err?.status || 0,
+        ok: false,
+        attempt: attempt + 1,
+        error: err?.name === 'AbortError' ? 'timeout' : (err?.isHttpError ? 'http' : 'network'),
+      });
       clearTimeout(timer);
       if (options.signal && onCallerAbort) {
         options.signal.removeEventListener('abort', onCallerAbort);

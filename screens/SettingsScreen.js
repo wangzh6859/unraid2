@@ -16,7 +16,7 @@ import {
   HardDrive, Settings as SettingsIcon, ShieldCheck, Info, Server,
   LogOut, Moon, Sun, FolderDown, RefreshCw, Trash2, Key, Power,
   RotateCw, AlertTriangle, CheckCircle, Fingerprint, ShieldAlert,
-  Sparkles, DownloadCloud, ExternalLink, Activity, Radio, Zap, Globe, Sliders, X, Check,
+  Sparkles, DownloadCloud, ExternalLink, Activity, Radio, Zap, Globe, Sliders, X, Check, ChevronRight,
 } from 'lucide-react-native';
 
 const STATUS_BAR_HEIGHT = Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 44;
@@ -1128,6 +1128,22 @@ export default function SettingsScreen({ navigation }) {
               <Text style={styles.rowSub} numberOfLines={1}>{apiToken ? '••••••••' : '未设置'}</Text>
             </View>
             <Text style={styles.editHint}>修改</Text>
+          </TouchableOpacity>
+
+          <View style={styles.divider} />
+
+          <TouchableOpacity
+            style={styles.row}
+            onPress={() => navigation.navigate('首页', { screen: '连接诊断' })}
+          >
+            <View style={styles.iconBox}>
+              <Activity color={colors.accent} size={22} />
+            </View>
+            <View style={styles.infoBox}>
+              <Text style={styles.rowTitle}>连接诊断</Text>
+              <Text style={styles.rowSub}>查看请求耗时、失败原因与 API 版本</Text>
+            </View>
+            <ChevronRight color={colors.sub} size={16} />
           </TouchableOpacity>
 
           <View style={styles.divider} />

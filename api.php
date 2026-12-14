@@ -2,11 +2,11 @@
 /**
  * =========================================================================
  * Unraid Mobile Manager - Backend API (api.php)
- * Version: 2026.12.14.04
+ * Version: 2026.12.14.05
  * Release: 2026-12-14
  * =========================================================================
  */
-define('UNRAID_API_VERSION', '2026.12.14.04');
+define('UNRAID_API_VERSION', '2026.12.14.05');
 
 @ob_start();
 // 原来是不限时（0）。一旦 hdparm / virsh 之类的外部命令卡住，PHP 进程会永久挂起不释放，
@@ -1120,6 +1120,20 @@ function get_docker_updates_map() {
 
 
 function handle_status() {
+    // 2 秒整体缓存：客户端每 2 秒轮询一次，缓存让 df / hdparm×磁盘数 / docker ps / virsh
+    // 的执行频率减半。注意这不是「拿旧数据冒充在线」——窗口内的数据仍当作当前值返回。
+    $statusCacheFile = sys_get_temp_dir() . '/unraid_status_cache.json';
+    if (file_exists($statusCacheFile) && (time() - filemtime($statusCacheFile)) < 2) {
+        $cachedStatusRaw = @file_get_contents($statusCacheFile);
+        if ($cachedStatusRaw !== false && $cachedStatusRaw !== '') {
+            $cachedPayload = @json_decode($cachedStatusRaw, true);
+            if (is_array($cachedPayload)) {
+                json_output($cachedPayload);
+                return;
+            }
+        }
+    }
+
     // 1. CPU Usage
     $cpuUsage = 0;
     $stat1 = @file('/proc/stat');
@@ -1615,7 +1629,7 @@ $disks[] = [
         }
     }
 
-    json_output([
+    $statusPayload = [
         'api_version' => UNRAID_API_VERSION,
         'api_features' => ['docker_recreate', 'token_file', 'self_update'],
         'api_file' => __FILE__,
@@ -1666,7 +1680,10 @@ $disks[] = [
         'history' => $metricsHistory,
         'parity' => $parityData,
         'csrf_token' => get_system_csrf_token()
-    ]);
+    ];
+
+    @file_put_contents($statusCacheFile, json_encode($statusPayload, JSON_UNESCAPED_UNICODE));
+    json_output($statusPayload);
 }
 
 // -------------------------------------------------------------

@@ -80,6 +80,7 @@ export default function DashboardScreen({ navigation }) {
   const [serverStatus, setServerStatus] = useState('online'); // 'online' | 'offline'
   // 连接异常提示：与「离线」区分。服务器活着但拒绝请求（Token 失效 / 被限流）时用它，不能引导用户去网络唤醒。
   const [connIssue, setConnIssue] = useState(null); // null | { kind: 'auth' | 'ratelimit', text: string }
+  const [lastOnlineAt, setLastOnlineAt] = useState(null); // 仅用于离线时显示「最后连接于」，不拿来冒充在线
   const [refreshing, setRefreshing] = useState(false);
 
   // WOL 网络唤醒状态
@@ -270,6 +271,7 @@ export default function DashboardScreen({ navigation }) {
       offlineSkipTickRef.current = 0;
       setServerStatus('online');
       setConnIssue(null);
+      setLastOnlineAt(Date.now());
 
       // 若此前正处于唤醒轮询等待中，服务器已恢复上线
       if (isWaking) {
@@ -915,6 +917,9 @@ export default function DashboardScreen({ navigation }) {
                 {wolConfig.mac
                   ? `物理网卡 MAC: ${formatMacAddress(wolConfig.mac)}`
                   : '未检测到物理 MAC 地址，请前往设置配置'}
+                {lastOnlineAt
+                  ? `\n最后连接于 ${new Date(lastOnlineAt).toLocaleTimeString('zh-CN', { hour12: false })}`
+                  : ''}
               </Text>
             </View>
           </View>

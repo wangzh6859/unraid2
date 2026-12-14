@@ -21,6 +21,7 @@ import CpuDetailsScreen from './screens/CpuDetailsScreen';
 import MemoryDetailsScreen from './screens/MemoryDetailsScreen';
 import GpuDetailsScreen from './screens/GpuDetailsScreen';
 import NetworkDetailsScreen from './screens/NetworkDetailsScreen';
+import DiagnosticsScreen from './screens/DiagnosticsScreen';
 
 // 💡 全局主题上下文
 import { ThemeProvider, useTheme } from './ThemeContext';
@@ -53,6 +54,7 @@ function HomeStack() {
       <Stack.Screen name="MemoryDetails" component={MemoryDetailsScreen} options={{ title: '内存监控与进程' }} />
       <Stack.Screen name="GpuDetails" component={GpuDetailsScreen} options={{ title: 'GPU 显卡与负载' }} />
       <Stack.Screen name="NetworkDetails" component={NetworkDetailsScreen} options={{ title: '网络流量与接口' }} />
+      <Stack.Screen name="连接诊断" component={DiagnosticsScreen} options={{ title: '连接诊断' }} />
     </Stack.Navigator>
   );
 }
