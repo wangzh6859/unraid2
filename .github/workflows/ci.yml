@@ -16,6 +16,16 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          coverage: none
+
+      # api.php 会被 sync-bundled-api.js 打进 APK，语法错误必须在合并前拦住
+      - name: PHP Syntax Check
+        run: php -l api.php
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

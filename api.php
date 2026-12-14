@@ -108,17 +108,47 @@ function get_system_csrf_token() {
     return '';
 }
 
-// Enable CORS for mobile app
-header("Access-Control-Allow-Origin: *");
-header("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Authorization, X-API-Token, X-CSRF-Token, Range");
-header("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges");
-header("Access-Control-Max-Age: 86400");
+// -------------------------------------------------------------
+// CORS：默认不向浏览器开放跨域
+// 移动端 App 的 fetch 不带 Origin，不受影响。
+// 如需网页端调用，在 api.php 同目录建 unraid_api_cors.txt，每行写一个允许的 Origin。
+// -------------------------------------------------------------
+$allowedOrigins = [];
+$corsFile = dirname(__FILE__) . '/unraid_api_cors.txt';
+if (is_file($corsFile)) {
+    $corsLines = @file($corsFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (is_array($corsLines)) {
+        foreach ($corsLines as $corsLine) {
+            $corsLine = trim($corsLine);
+            if ($corsLine !== '' && $corsLine[0] !== '#') {
+                $allowedOrigins[] = $corsLine;
+            }
+        }
+    }
+}
+
+$requestOrigin = isset($_SERVER['HTTP_ORIGIN']) ? trim($_SERVER['HTTP_ORIGIN']) : '';
+$originAllowed = ($requestOrigin !== '' && in_array($requestOrigin, $allowedOrigins, true));
+
+if ($originAllowed) {
+    header('Access-Control-Allow-Origin: ' . $requestOrigin);
+    header('Vary: Origin');
+    header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
+    header('Access-Control-Allow-Headers: Origin, X-Requested-With, Content-Type, Accept, Authorization, X-API-Token, X-CSRF-Token, Range');
+    header('Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges');
+    header('Access-Control-Max-Age: 86400');
+}
 
 // Gracefully handle CORS preflight without dropping connection
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
+if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     header('Content-Type: application/json; charset=utf-8');
+    if ($requestOrigin !== '' && !$originAllowed) {
+        // 不在白名单里的网页来源，直接拒绝预检
+        http_response_code(403);
+        echo json_encode(['status' => 'error', 'message' => 'Origin not allowed by CORS policy.']);
+        exit;
+    }
+    http_response_code(200);
     echo json_encode(['status' => 'success', 'action' => 'options']);
     exit;
 }
@@ -223,6 +253,69 @@ function get_valid_tokens() {
     return [$token];
 }
 
+// -------------------------------------------------------------
+// 失败鉴权限流：同一 IP 在窗口期内失败过多则暂时封禁
+// 目的：挡住对 Token 的暴力枚举
+// -------------------------------------------------------------
+define('AUTH_FAIL_LIMIT', 10);
+define('AUTH_FAIL_WINDOW', 600);
+
+function auth_fail_store_path() {
+    return rtrim(sys_get_temp_dir(), '/') . '/unraid_api_authfail.json';
+}
+
+/**
+ * 读取 / 记录 / 清除某个 IP 的失败次数
+ * $mode: read | record | clear
+ */
+function auth_fail_state($ip, $mode = 'read') {
+    $file = auth_fail_store_path();
+    $now = time();
+    $data = [];
+
+    if (is_file($file)) {
+        $raw = @file_get_contents($file);
+        if ($raw !== false && $raw !== '') {
+            $decoded = @json_decode($raw, true);
+            if (is_array($decoded)) {
+                $data = $decoded;
+            }
+        }
+    }
+
+    // 清理窗口期外的旧记录
+    foreach ($data as $key => $stamps) {
+        if (!is_array($stamps)) {
+            unset($data[$key]);
+            continue;
+        }
+        $kept = [];
+        foreach ($stamps as $stamp) {
+            if (($now - (int)$stamp) < AUTH_FAIL_WINDOW) {
+                $kept[] = (int)$stamp;
+            }
+        }
+        if (empty($kept)) {
+            unset($data[$key]);
+        } else {
+            $data[$key] = $kept;
+        }
+    }
+
+    if ($mode === 'record') {
+        if (!isset($data[$ip])) {
+            $data[$ip] = [];
+        }
+        $data[$ip][] = $now;
+    } elseif ($mode === 'clear') {
+        unset($data[$ip]);
+    }
+
+    @file_put_contents($file, json_encode($data), LOCK_EX);
+
+    return isset($data[$ip]) ? count($data[$ip]) : 0;
+}
+
 $actionParam = isset($_GET['action']) ? $_GET['action'] : (isset($_POST['action']) ? $_POST['action'] : '');
 $rawGlobalInput = '';
 if ($actionParam !== 'file_upload' && $actionParam !== 'file_chunk') {
@@ -232,6 +325,21 @@ $globalJsonInput = !empty($rawGlobalInput) ? @json_decode($rawGlobalInput, true)
 
 function verify_auth() {
     global $globalJsonInput;
+    $clientIp = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
+
+    // 限流闸门：窗口期内失败次数超限，直接拒绝，不再校验 Token
+    if (auth_fail_state($clientIp, 'read') >= AUTH_FAIL_LIMIT) {
+        $GLOBALS['__api_response_sent'] = true;
+        header('Content-Type: application/json; charset=utf-8');
+        header('Retry-After: ' . AUTH_FAIL_WINDOW);
+        http_response_code(429);
+        echo json_encode([
+            'status' => 'error',
+            'message' => 'Too Many Requests: 认证失败次数过多，请 ' . AUTH_FAIL_WINDOW . ' 秒后重试。'
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     $reqToken = '';
     if (isset($_GET['token'])) {
         $reqToken = trim($_GET['token']);
@@ -249,6 +357,12 @@ function verify_auth() {
 
     $validTokens = get_valid_tokens();
     if (empty($reqToken) || !in_array($reqToken, $validTokens, true)) {
+        // 只有「确实带了错误 Token」才计入失败次数；
+        // 完全不带 Token 的访问（健康检查、浏览器直接打开）不计数，避免误伤。
+        if ($reqToken !== '') {
+            auth_fail_state($clientIp, 'record');
+        }
+
         // If accessed directly from a browser without token, show a friendly guide page instead of raw 401
         $accept = isset($_SERVER['HTTP_ACCEPT']) ? $_SERVER['HTTP_ACCEPT'] : '';
         if (strpos($accept, 'text/html') !== false && (empty($reqToken) || empty($_GET['action']))) {
@@ -279,6 +393,9 @@ function verify_auth() {
         ], JSON_UNESCAPED_UNICODE);
         exit;
     }
+
+    // 认证通过，清零该 IP 的失败计数
+    auth_fail_state($clientIp, 'clear');
 }
 
 verify_auth();
