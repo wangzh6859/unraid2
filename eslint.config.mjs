@@ -10,6 +10,8 @@
  *      npm run lint:strict （把 warning 也当错误，用于新代码）
  */
 
+import react from 'eslint-plugin-react';
+
 const RN_GLOBALS = {
   console: 'readonly',
   setTimeout: 'readonly',
@@ -54,6 +56,8 @@ export default [
   },
   {
     files: ['**/*.js', '**/*.jsx'],
+    plugins: { react },
+    settings: { react: { version: 'detect' } },
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -64,6 +68,11 @@ export default [
       reportUnusedDisableDirectives: 'warn',
     },
     rules: {
+      // 让 ESLint 认识 JSX 里的组件引用。缺少这两条时，所有只出现在
+      // <JSX> 中的组件都会被 no-unused-vars 误报为未使用（实测假阳性 573 条）。
+      'react/jsx-uses-vars': 'error',
+      'react/jsx-uses-react': 'error',
+
       // ---- 致命级：会直接导致红屏或逻辑静默失效 ----
       'no-undef': 'error',
       'no-dupe-keys': 'error',
@@ -84,17 +93,35 @@ export default [
       'no-await-in-loop': 'off',
 
       // ---- 提示级：不阻断，但值得清理 ----
-      // 注意：暂时关闭。ESLint 核心的 no-unused-vars 不识别 JSX 中的使用，
-      // 在 React Native 项目里会产生大量假阳性（组件只出现在 <JSX> 里就被判未使用）。
-      // 待引入 eslint-plugin-react 的 jsx-uses-vars 后再开启。
-      'no-unused-vars': 'off',
+      // 已通过 eslint-plugin-react 的 jsx-uses-vars 解决 JSX 假阳性，
+      // 现在可以安全开启，用于发现死代码与漏改引用。
+      'no-unused-vars': ['warn', { args: 'none', caughtErrors: 'none', varsIgnorePattern: '^_' }],
       'no-empty': ['warn', { allowEmptyCatch: true }],
       'no-extra-boolean-cast': 'warn',
     },
   },
   {
+    // 测试文件运行在 Jest 环境
+    files: ['**/__tests__/**/*.js', 'jest.setup.js'],
+    languageOptions: {
+      globals: {
+        jest: 'readonly',
+        require: 'readonly',
+        module: 'writable',
+        describe: 'readonly',
+        it: 'readonly',
+        test: 'readonly',
+        expect: 'readonly',
+        beforeEach: 'readonly',
+        afterEach: 'readonly',
+        beforeAll: 'readonly',
+        afterAll: 'readonly',
+      },
+    },
+  },
+  {
     // 构建脚本运行在 Node 环境
-    files: ['scripts/**/*.js', 'plugins/**/*.js'],
+    files: ['scripts/**/*.js', 'plugins/**/*.js', 'babel.config.js'],
     languageOptions: {
       sourceType: 'commonjs',
       globals: {
