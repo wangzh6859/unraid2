@@ -167,7 +167,7 @@ jobs:
             '',
             '### 📥 下载与服务端同步',
             '- **Android 客户端**: 请下载下方 Assets 中的 `unraid-v' + version + '.apk`',
-            '- **服务端 API 脚本**: 请在 Unraid 服务器端同步更新 `/boot/config/my_api/api.php`'
+            '- **服务端 API 脚本**: 请同步更新服务器上的 `api.php`（路径见 README 部署章节）'
           ].join('\n');
 
           fs.writeFileSync('release_notes.md', body);

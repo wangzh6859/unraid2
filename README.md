@@ -70,20 +70,29 @@ chmod 755 /usr/local/emhttp/api.php
 ```
 
 #### 步骤 4：配置 API 访问密钥（Token）
-- **默认 Token**：`unraid2026`（已内置在 `api.php` 中）。
-- **自定义 Token**（强烈推荐）：
-  执行以下命令，将您的专属复杂密钥写入持久化配置文件：
-  ```bash
-  echo "MySuperSecretKey123" > /boot/config/plugins/unraid_api_token.txt
-  ```
-  App 填写该 Token 时即可通过验证。
+> ⚠️ **`api.php` 不再内置任何默认 Token。** 旧版本里的 `unraid2026` 已移除——它是写在开源仓库里的公开密码，任何能访问到你服务器 80 端口的人都能用它执行 docker 命令、读写文件、重启关机。
+
+**方式一：让它自动生成**
+如果 `/boot/config/plugins/unraid_api_token.txt` 不存在，`api.php` 首次运行会自动生成一个 32 位随机 Token 并写入该文件（权限 0600）。到服务器上读取：
+
+```bash
+cat /boot/config/plugins/unraid_api_token.txt
+```
+
+**方式二：自己指定（推荐，便于记忆）**
+
+```bash
+echo "你的专属复杂密钥" > /boot/config/plugins/unraid_api_token.txt
+chmod 600 /boot/config/plugins/unraid_api_token.txt
+```
+
+App 里填写同一个 Token 即可通过验证。
 
 #### 步骤 5：验证部署是否成功
 在同一局域网的电脑或手机浏览器中打开：
 ```text
-http://<你的Unraid服务器IP>/api.php?token=unraid2026&action=status
+http://<你的Unraid服务器IP>/api.php?token=你的Token&action=status
 ```
-（若修改了自定义 Token，将 `unraid2026` 替换为您设置的 Token）
 
 如果页面返回包含 `{"stats":...,"storage":...,"dockers":...}` 的 JSON 数据，即说明服务端已完全部署成功！
 
@@ -95,7 +104,7 @@ http://<你的Unraid服务器IP>/api.php?token=unraid2026&action=status
 1. 安装最新版 APK（见下方 Release 下载）。
 2. 打开 App，在欢迎页面或切换至「**设置**」页面。
 3. 点击「**Unraid 服务器地址**」，输入服务器局域网 IP 或公网域名（例如 `http://192.168.1.100`，无需追加 `/api.php`）。
-4. 点击「**API Token**」，输入在服务端设置的密钥（默认 `unraid2026`）。
+4. 点击「**API Token**」，输入服务端 `/boot/config/plugins/unraid_api_token.txt` 里的密钥。
 5. 保存后立即全局生效，首页即可看到 CPU、内存与磁盘等实时监控数据。
 
 ### 2. 文件浏览与上传

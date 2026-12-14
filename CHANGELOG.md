@@ -4,6 +4,44 @@
 
 ---
 
+## [v1.5.265] - 2026-12-14
+> **核心主题**：关闭公开默认 Token 这个后门，并为鉴权加上暴力破解防护。
+
+### 🔐 1. 移除内置默认 Token `unraid2026`
+- **问题有多严重**：`api.php` 里写着 `define('FALLBACK_TOKEN', 'unraid2026')`，且 README 把它当作「默认 Token」公开教用户使用。任何能访问到你服务器 80 端口的人，用这个密码就能调用全部接口——执行 docker 命令、读写 `/mnt` 下的文件、重启或关机。这不是理论风险，是一个写在开源仓库里的公开密码。
+- **现在的行为**：完全不再有内置默认值。找不到 Token 文件时，自动生成 **32 位随机 Token** 并写入 `/boot/config/plugins/unraid_api_token.txt`（权限 `0600`），日志里记录落盘路径。读取方式：
+  ```bash
+  cat /boot/config/plugins/unraid_api_token.txt
+  ```
+- **落盘顺序**：优先写 Unraid flash（`/boot/config/plugins/`，重启不丢），不可写时退回 `api.php` 同目录。
+- **两个都写不了时**：直接返回 `503` 并提示手动创建 Token 文件。**宁可拒绝服务，也不回落到公开默认值**。
+- **兼容**：如果你已经把 `unraid2026` 手动写进了 Token 文件，仍会正常验证通过，但网页端会用红色标注提醒你尽快更换。
+- **升级提示**：如果你之前一直用默认值连的 App，升级后需要去服务器 `cat` 一下新 Token，再填回 App。
+
+### 🛡️ 2. 鉴权失败限流
+- 同一 IP 在 10 分钟内累计 **10 次** Token 错误后，直接返回 `429 Too Many Requests` + `Retry-After: 600`，不再继续校验，挡住暴力枚举。
+- 计数只针对「**确实带了错误 Token**」的请求——健康检查、浏览器直接打开页面、App 首次未配置，都不会被误伤。
+- 认证成功即刻清零该 IP 的计数。
+- 计数文件落在系统临时目录，重启自动清空，不占用 flash。
+
+### 🌐 3. CORS 从通配符改为白名单
+- 原来是 `Access-Control-Allow-Origin: *`，任何网页都能跨域读取响应。
+- 现在默认**不下发任何 CORS 头**。移动端 App 的 `fetch` 不带 `Origin`，完全不受影响。
+- 如需网页端调用，在 `api.php` 同目录建 `unraid_api_cors.txt`，每行写一个允许的 `Origin`；不在白名单的预检请求直接 `403`。
+
+### 🧪 4. CI 增加 PHP 语法门
+- `api.php` 会被 `sync-bundled-api.js` 打进 APK，语法错误会一路带到产物里。`ci.yml` 新增 `php -l api.php`，在合并前拦住。
+
+### 📄 5. 文档纠错
+- README 删掉「默认 Token：`unraid2026`」的说明，改为自动生成 / 手动指定两种方式。
+- Release Notes 里硬编码的 `/boot/config/my_api/api.php` 与 README 的 `/boot/config/plugins/webgui/` 长期不一致，改为指向 README 部署章节，不再断言具体路径。
+
+### 📌 升级提示
+- 本次**涉及 `api.php`**，服务端需要同步更新才能生效（App 内「检查更新」可推送，或手动覆盖）。
+- 若你已自定义过 Token，升级后无需任何操作。
+
+---
+
 ## [v1.5.264] - 2026-12-14
 > **核心主题**：发版流程重构——从「改一个文件就发一个版本」改为「一批改动全部推完后手工触发一次」，并让失败的构建永远无法出现在 Releases 里。
 

@@ -223,29 +223,66 @@ register_shutdown_function(function() {
 // -------------------------------------------------------------
 // Authentication Configuration
 // -------------------------------------------------------------
-define('FALLBACK_TOKEN', 'unraid2026');
+// 历史上内置的公开默认 Token。仅用于识别「仍在用旧默认值」的部署并给出告警，
+// 不再作为「找不到 Token 文件时」的兜底凭据。
+define('LEGACY_DEFAULT_TOKEN', 'unraid2026');
+
+/**
+ * 读取 Token 时的查找顺序（保持历史行为：同目录优先）
+ */
+function token_read_candidates() {
+    return [
+        dirname(__FILE__) . '/unraid_api_token.txt',
+        '/boot/config/plugins/unraid_api_token.txt',
+    ];
+}
+
+/**
+ * 写入 Token 时的落盘顺序：优先 Unraid flash（重启不丢），再退回同目录
+ */
+function token_write_candidates() {
+    return [
+        '/boot/config/plugins/unraid_api_token.txt',
+        dirname(__FILE__) . '/unraid_api_token.txt',
+    ];
+}
 
 function get_configured_token() {
-    // 1. Check for unraid_api_token.txt in the same directory as api.php
-    $sameDirFile = dirname(__FILE__) . '/unraid_api_token.txt';
-    if (file_exists($sameDirFile)) {
-        $content = trim((string)@file_get_contents($sameDirFile));
-        if ($content !== '') {
-            return $content;
+    // 1. 读取已有 Token
+    foreach (token_read_candidates() as $file) {
+        if (file_exists($file)) {
+            $content = trim((string)@file_get_contents($file));
+            if ($content !== '') {
+                return $content;
+            }
         }
     }
 
-    // 2. Also check standard Unraid plugin config location
-    $pluginFile = '/boot/config/plugins/unraid_api_token.txt';
-    if (file_exists($pluginFile)) {
-        $content = trim((string)@file_get_contents($pluginFile));
-        if ($content !== '') {
-            return $content;
+    // 2. 没有 Token 文件：自动生成随机 Token 并落盘。
+    //    绝不回落到任何内置默认值——那是公开密码。
+    $generated = bin2hex(random_bytes(16));
+    foreach (token_write_candidates() as $file) {
+        $dir = dirname($file);
+        if (!is_dir($dir) || !is_writable($dir)) {
+            continue;
+        }
+        if (@file_put_contents($file, $generated . "\n") !== false) {
+            @chmod($file, 0600);
+            @error_log('[unraid-api] 首次运行，已自动生成随机 API Token 并写入 ' . $file);
+            return $generated;
         }
     }
 
-    // 3. Fallback to default token
-    return FALLBACK_TOKEN;
+    // 3. 无法持久化：宁可拒绝服务，也不回落到公开默认值
+    $GLOBALS['__api_response_sent'] = true;
+    header('Content-Type: application/json; charset=utf-8');
+    http_response_code(503);
+    echo json_encode([
+        'status' => 'error',
+        'message' => '服务未初始化：无法自动生成 Token 文件。请手动执行 '
+            . 'echo "你的随机密钥" > /boot/config/plugins/unraid_api_token.txt 后重试。'
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
 function get_valid_tokens() {
@@ -374,10 +411,13 @@ function verify_auth() {
             echo '<div class="card"><h1>✅ Unraid API 服务运行正常！</h1>';
             echo '<p>您正在访问 Unraid Mobile Manager 后端 API 接口。</p>';
             $activeToken = get_configured_token();
-            $isCustom = ($activeToken !== FALLBACK_TOKEN);
-            $tokenSourceDesc = $isCustom ? '取自自定义 (unraid_api_token.txt)' : '取自系统默认';
+            $usingLegacyDefault = ($activeToken === LEGACY_DEFAULT_TOKEN);
+            $tokenSourceDesc = $usingLegacyDefault
+                ? '⚠️ 仍在使用公开默认值 unraid2026，请尽快更换'
+                : '已配置 · 已隐藏保护';
+            $tokenColor = $usingLegacyDefault ? '#ef4444' : '#10b981';
             echo '<p>📱 <b>手机 App 连接配置：</b></p>';
-            echo '<ul><li><b>服务器地址：</b> <code>http://' . htmlspecialchars($host) . '</code></li><li><b>API Token：</b> <code>已配置 · 已隐藏保护</code> <span style="color:#10b981">(' . $tokenSourceDesc . ')</span></li></ul>';
+            echo '<ul><li><b>服务器地址：</b> <code>http://' . htmlspecialchars($host) . '</code></li><li><b>API Token：</b> <span style="color:' . $tokenColor . '">' . $tokenSourceDesc . '</span></li></ul>';
             echo '<p>⚙️ <b>API 版本：</b> <code>' . UNRAID_API_VERSION . '</code> <small style="color:#10b981">(与 Unraid 网页端实时同步)</small><br>📁 <b>当前文件：</b> <code>' . htmlspecialchars(__FILE__) . '</code></p>';
             echo '<p style="color:#9ca3af;font-size:13px;border-top:1px solid #374151;padding-top:12px;">🛡️ <b>安全保护：</b>为防止 Token 泄露，网页端不直接展示明文。请在手机 App 设置中填入您配置的 Token 进行连接。</p>';
             echo '</div></body></html>';
