@@ -6,6 +6,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "lint": "eslint App.js screens components utils DialogContext.js ThemeContext.js",
+    "lint:all": "eslint .",
     "postinstall": "node scripts/patch-background-actions.js"
   },
   "dependencies": {
@@ -31,5 +33,8 @@
     "react-native-screens": "~3.29.0",
     "react-native-svg": "14.1.0",
     "xlsx": "0.18.5"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5"
   }
 }
