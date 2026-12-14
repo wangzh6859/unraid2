@@ -78,6 +78,8 @@ export default function DashboardScreen({ navigation }) {
   const [isConfigured, setIsConfigured] = useState(true);
   const [serverHost, setServerHost] = useState('');
   const [serverStatus, setServerStatus] = useState('online'); // 'online' | 'offline'
+  // 连接异常提示：与「离线」区分。服务器活着但拒绝请求（Token 失效 / 被限流）时用它，不能引导用户去网络唤醒。
+  const [connIssue, setConnIssue] = useState(null); // null | { kind: 'auth' | 'ratelimit', text: string }
   const [refreshing, setRefreshing] = useState(false);
 
   // WOL 网络唤醒状态
@@ -245,8 +247,10 @@ export default function DashboardScreen({ navigation }) {
   };
 
   // 核心拉取逻辑
+  // 返回值：{ ok, kind }，kind ∈ ok | unconfigured | auth | ratelimit | network
+  // 下拉刷新需要根据 kind 判断是否要给出「确定离线」的结论
   const fetchServerData = async (isManual = false) => {
-    if (isFetchingServerDataRef.current && !isManual) return;
+    if (isFetchingServerDataRef.current && !isManual) return { ok: false, kind: 'busy' };
     isFetchingServerDataRef.current = true;
     try {
       const savedUrl = await AsyncStorage.getItem('@server_url');
@@ -254,7 +258,7 @@ export default function DashboardScreen({ navigation }) {
 
       if (!savedUrl || !savedToken) {
         setIsConfigured(false);
-        return;
+        return { ok: false, kind: 'unconfigured' };
       }
       setIsConfigured(true);
 
@@ -265,6 +269,7 @@ export default function DashboardScreen({ navigation }) {
       consecutiveFailuresRef.current = 0;
       offlineSkipTickRef.current = 0;
       setServerStatus('online');
+      setConnIssue(null);
 
       // 若此前正处于唤醒轮询等待中，服务器已恢复上线
       if (isWaking) {
@@ -337,12 +342,32 @@ export default function DashboardScreen({ navigation }) {
         }
         prevNetwork.current = { rx: data.network.rx_bytes, tx: data.network.tx_bytes, time: now };
       }
+      return { ok: true, kind: 'ok' };
     } catch (error) {
-      // 连续 3 次失败才判定离线：偶发一次超时不该让首页闪成红色
+      // 鉴权类错误：服务器是活的，只是拒绝了请求。不能判离线（否则会引导用户去做 WOL 开机）
+      if (error?.status === 429) {
+        setConnIssue({
+          kind: 'ratelimit',
+          text: '服务器已临时限流：Token 连续输错次数过多，请核对 API Token 后等待约 10 分钟。',
+        });
+        consecutiveFailuresRef.current = 0;
+        setServerStatus('online'); // 服务器明明活着，不能继续显示「主机离线」
+        return { ok: false, kind: 'ratelimit' };
+      }
+      if (error?.status === 401 || error?.status === 403) {
+        setConnIssue({ kind: 'auth', text: 'API Token 无效，服务器拒绝了请求。请重新填写 Token。' });
+        consecutiveFailuresRef.current = 0;
+        setServerStatus('online');
+        return { ok: false, kind: 'auth' };
+      }
+
+      // 真正的网络问题：连续 3 次失败才判定离线，偶发一次超时不闪红
+      setConnIssue(null);
       consecutiveFailuresRef.current += 1;
       if (consecutiveFailuresRef.current >= 3) {
         setServerStatus('offline');
       }
+      return { ok: false, kind: 'network' };
     } finally {
       isFetchingServerDataRef.current = false;
     }
@@ -587,9 +612,33 @@ export default function DashboardScreen({ navigation }) {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    // 下拉刷新同时充当「重连」：
+    // 1) 清空 OkHttp 连接池，避免复用断网期间留下的坏 socket
     resetNetworkPool();
-    await Promise.all([fetchServerData(true), fetchNotifications()]);
-    setRefreshing(false);
+    // 2) 清零连续失败计数，让离线降频（6s）立刻恢复成正常轮询（2s）
+    const wasOffline = consecutiveFailuresRef.current >= 3;
+    consecutiveFailuresRef.current = 0;
+    offlineSkipTickRef.current = 0;
+
+    try {
+      const [result] = await Promise.all([
+        fetchServerData(true),
+        fetchNotifications().catch(() => null),
+      ]);
+      if (wasOffline && result?.ok) {
+        showConfirm({
+          type: 'success',
+          title: '已重新连接',
+          message: '服务器通信已恢复。',
+          confirmText: '好的',
+          showCancel: false,
+        });
+      }
+    } catch (_) {
+      // 重连失败就保持当前状态，下一轮轮询继续尝试
+    } finally {
+      setRefreshing(false);
+    }
   }, []);
 
   // Auto refresh immediately when app comes back to foreground (e.g. after toggling VPN in quick settings/VPN app)
@@ -817,6 +866,22 @@ export default function DashboardScreen({ navigation }) {
           </TouchableOpacity>
         </View>
       </View>
+      {/* 鉴权 / 限流提示：与「离线」区分，不能引导用户去做 WOL 开机 */}
+      {connIssue && (
+        <TouchableOpacity
+          style={styles.timeWarningBanner}
+          onPress={() => navigation.navigate('设置')}
+          activeOpacity={0.8}
+        >
+          <View style={{ flex: 1, marginLeft: 2 }}>
+            <Text style={styles.timeWarningTitle}>
+              {connIssue.kind === 'ratelimit' ? '服务器限流中' : 'API Token 无效'}
+            </Text>
+            <Text style={styles.timeWarningText} numberOfLines={2}>{connIssue.text}</Text>
+          </View>
+          <ChevronRight size={16} color="#f59e0b" style={{ marginLeft: 4 }} />
+        </TouchableOpacity>
+      )}
       {/* 系统时钟异常或告警横幅 */}
       {timeStatus?.warning ? (
         <TouchableOpacity

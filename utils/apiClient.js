@@ -101,7 +101,12 @@ export async function apiFetch(url, options = {}, timeoutMs = 6000, maxRetries =
     }
   }
 
-  throw lastError || new Error('网络请求失败，请检查网络连接或梯子/代理设置');
+  const err = lastError || new Error('网络请求失败，请检查网络连接或梯子/代理设置');
+  // 标记为网络层错误，便于调用方区分「连不上」与「连上了但被拒绝」
+  if (!err.isHttpError) {
+    err.isNetworkError = true;
+  }
+  throw err;
 }
 
 /**
@@ -114,7 +119,11 @@ export async function apiFetchJson(url, options = {}, timeoutMs = 6000, maxRetri
     try {
       errBody = await res.json();
     } catch (_) {}
-    throw new Error(errBody?.message || `服务端响应错误 (HTTP ${res.status})`);
+    // 把 HTTP 状态码带出去：401/403 是鉴权问题、429 是限流，都不能当成「服务器离线」处理
+    const httpErr = new Error(errBody?.message || `服务端响应错误 (HTTP ${res.status})`);
+    httpErr.status = res.status;
+    httpErr.isHttpError = true;
+    throw httpErr;
   }
   const rawText = (await res.text()).trim();
   if (!rawText) {
