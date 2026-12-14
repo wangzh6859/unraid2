@@ -4,6 +4,38 @@
 
 ---
 
+## [v1.5.261] - 2026-12-14
+> **核心主题**：引入 ESLint 静态检查守住质量底线，并修复 3 个由它当场揪出的真实崩溃缺陷（S.M.A.R.T. 详情页、文件下载失败路径）。
+
+### 🛠️ 1. 引入 ESLint 9 扁平配置，建立静态检查基线
+- **背景**：此前 v1.5.255 ~ v1.5.257 连续三个版本都在修同一类 `ReferenceError: Property 'xxx' doesn't exist` 红屏崩溃，根因是变量重命名后漏改引用。这类问题本应在提交前被静态检查拦住，而不是靠用户反馈发现。
+- **新增配置**：`eslint.config.mjs`（ESLint 9 flat config），零插件依赖，覆盖 `App.js` / `screens` / `components` / `utils` 全量前端代码，并为 `scripts` / `plugins` 单独声明 CommonJS + Node 环境。
+- **规则取舍**：只启用**致命级**规则（`no-undef`、`no-redeclare`、`no-dupe-keys`、`no-const-assign`、`no-unreachable`、`no-dupe-args`、`no-async-promise-executor` 等），目标明确指向"会导致红屏或逻辑静默失效"的错误。
+- **暂不启用 `no-unused-vars`**：ESLint 核心规则不识别 JSX 中的使用，在 React Native 项目里会把所有只出现在 `<JSX>` 里的组件误报为未使用（实测假阳性 573 条）。待后续引入 `eslint-plugin-react` 的 `jsx-uses-vars` 后再开启。
+- **新增脚本**：`npm run lint`（日常检查）、`npm run lint:all`（全仓库）。
+- **基线结果**：全仓库 **0 error / 0 warning**，后续任何新增报错都是回归信号。
+
+### 🐛 2. 修复 S.M.A.R.T. 诊断页引用未定义 `disk` 变量导致的崩溃
+- **根因分析**：`SmartDetailsScreen` 的组件入参只有 `route.params` 中的 `{ device, name }`，全文件不存在 `disk` 对象，但代码里有 **9 处** `disk.name` / `disk.device` / `disk.fs_type` / `disk.size` / `disk.temp` 引用。此前一直靠 `||` 与三元表达式的短路求值侥幸没有触发。
+- **崩溃场景**：温度一行写作 `parsed?.temp ? ... : (disk.temp !== null && ...)`，当硬盘处于**待机状态读不到温度**时，`parsed.temp` 为空会走进 else 分支访问 `disk.temp`，直接抛 `ReferenceError` 红屏。而该分支的文案恰恰是"待机 / 未知"，说明这个场景本就在设计预期内。
+- **修复方案**：移除全部 9 处对未定义 `disk` 的引用，统一回退到 `route.params` 的 `name` / `device` 与 `parsed` 解析结果，缺失字段降级为 `未知` / `待机 / 未知`，不再依赖短路求值。
+
+### 🐛 3. 修复文件下载失败时 `taskId` 作用域错误导致的红屏
+- **根因分析**：`FilesScreen` 的 `handleDownload` 中，`const taskId` 声明在 `try` 块内部，而 `catch` 分支需要用它调用 `notifyTransferEnded(taskId, 'error')` 并回写失败状态。`const` 是块级作用域，`catch` 中访问不到。
+- **实际影响**：下载一旦失败，本该弹出「下载失败」的友好提示，实际却先抛 `ReferenceError: Property 'taskId' doesn't exist` 红屏，把真正的失败原因（网络异常、存储权限问题）彻底掩盖，极难排查。
+- **修复方案**：将 `taskId` 提升到 `try` 之外声明，`catch` 分支恢复正常工作。
+
+### 🧹 4. 清理 Docker 详情页两处重复样式键
+- `tabBtnUpdateActive` 与 `logActionBtn` 在 `createStyles` 中各自定义了两次。JS 对象字面量中后者的键会覆盖前者，属于历史重构残留。已删除失效的前一处定义，**不改变任何现有视觉表现**。
+
+### ⚡ 5. 修复后台传输守护任务的异步 Promise 反模式
+- `backgroundTransferManager.backgroundDaemonTask` 原写作 `new Promise(async resolve => { ... })`。`async` 执行器会吞掉内部异常且无法正确向外传递，属于反模式。已改为直接在 `async` 函数体内执行等待循环，语义等价但错误可正常冒泡。
+
+### 📌 升级提示
+- 本次为**纯客户端改动**，不涉及 `api.php`，服务端无需同步更新。
+
+---
+
 ## [v1.5.260] - 2026-09-25
 > **核心主题**：彻底修复文件管理多选操作栏无毛玻璃高斯模糊的问题，与全局悬浮 Dock 栏保持统一通透磨砂质感。
 
