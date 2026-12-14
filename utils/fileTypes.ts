@@ -6,6 +6,10 @@
  * 注意：能否真正解码取决于设备平台（Android=ExoPlayer / iOS=AVPlayer），
  * 这里尽量扩大识别面，不能解码的格式由播放器 onError 给出提示并引导下载。
  */
+export type FileKind =
+  | 'text' | 'image' | 'video' | 'audio' | 'pdf'
+  | 'docx' | 'doc' | 'sheet' | 'ebook' | 'archive' | 'other';
+
 
 const TEXT_EXTS = new Set([
   // 纯文本 / 日志
@@ -60,7 +64,7 @@ const EXT_RE = /\.([A-Za-z0-9]+)$/;
  * 'text' | 'image' | 'video' | 'audio' | 'pdf' | 'docx' | 'doc' | 'sheet' | 'ebook' | 'archive' | 'other'
  * （'folder' 由调用方通过 isFolder 判断，这里不处理）
  */
-export const getFileKind = (name) => {
+export const getFileKind = (name: string | null | undefined): FileKind => {
   if (!name || typeof name !== 'string') return 'other';
   const m = name.trim().toLowerCase().match(EXT_RE);
   if (!m) return 'other';
@@ -78,7 +82,7 @@ export const getFileKind = (name) => {
   return 'other';
 };
 
-export const isTextFile = (name) => getFileKind(name) === 'text';
-export const isImageFile = (name) => getFileKind(name) === 'image';
-export const isVideoFile = (name) => getFileKind(name) === 'video';
-export const isAudioFile = (name) => getFileKind(name) === 'audio';
+export const isTextFile = (name: string | null | undefined): boolean => getFileKind(name) === 'text';
+export const isImageFile = (name: string | null | undefined): boolean => getFileKind(name) === 'image';
+export const isVideoFile = (name: string | null | undefined): boolean => getFileKind(name) === 'video';
+export const isAudioFile = (name: string | null | undefined): boolean => getFileKind(name) === 'audio';

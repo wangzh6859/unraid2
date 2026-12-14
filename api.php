@@ -2,11 +2,11 @@
 /**
  * =========================================================================
  * Unraid Mobile Manager - Backend API (api.php)
- * Version: 2026.12.14.05
+ * Version: 2026.12.14.06
  * Release: 2026-12-14
  * =========================================================================
  */
-define('UNRAID_API_VERSION', '2026.12.14.05');
+define('UNRAID_API_VERSION', '2026.12.14.06');
 
 @ob_start();
 // 原来是不限时（0）。一旦 hdparm / virsh 之类的外部命令卡住，PHP 进程会永久挂起不释放，
@@ -366,18 +366,10 @@ function verify_auth() {
     global $globalJsonInput;
     $clientIp = isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
 
-    // 限流闸门：窗口期内失败次数超限，直接拒绝，不再校验 Token
-    if (auth_fail_state($clientIp, 'read') >= AUTH_FAIL_LIMIT) {
-        $GLOBALS['__api_response_sent'] = true;
-        header('Content-Type: application/json; charset=utf-8');
-        header('Retry-After: ' . AUTH_FAIL_WINDOW);
-        http_response_code(429);
-        echo json_encode([
-            'status' => 'error',
-            'message' => 'Too Many Requests: 认证失败次数过多，请 ' . AUTH_FAIL_WINDOW . ' 秒后重试。'
-        ], JSON_UNESCAPED_UNICODE);
-        exit;
-    }
+    // 注意：限流闸门不能放在这里！
+    // 必须先校验 Token，只有「确认带了错误 Token」才受限流约束。
+    // 旧实现先验闸门 → 一旦 IP 有历史失败记录，即使拿正确 Token 也被拒 10 分钟，
+    // 而且因为根本走不到清零分支，只能干等窗口过期——这就是「突然连不上，过一会又好了」的根因。
 
     $reqToken = '';
     if (isset($_GET['token'])) {
@@ -395,12 +387,30 @@ function verify_auth() {
     }
 
     $validTokens = get_valid_tokens();
-    if (empty($reqToken) || !in_array($reqToken, $validTokens, true)) {
-        // 只有「确实带了错误 Token」才计入失败次数；
-        // 完全不带 Token 的访问（健康检查、浏览器直接打开）不计数，避免误伤。
-        if ($reqToken !== '') {
-            auth_fail_state($clientIp, 'record');
+    $tokenValid = (!empty($reqToken) && in_array($reqToken, $validTokens, true));
+
+    // Token 正确：立刻清零并放行。闸门绝不拦正确凭据，也就能自救。
+    if ($tokenValid) {
+        auth_fail_state($clientIp, 'clear');
+        return;
+    }
+
+    // 到这里说明 Token 无效。只有「确实带了错误 Token」才受限流与计数约束；
+    // 完全不带 Token 的访问（健康检查、浏览器直接打开）不计数、也不被闸门拦。
+    if ($reqToken !== '') {
+        if (auth_fail_state($clientIp, 'read') >= AUTH_FAIL_LIMIT) {
+            $GLOBALS['__api_response_sent'] = true;
+            header('Content-Type: application/json; charset=utf-8');
+            header('Retry-After: ' . AUTH_FAIL_WINDOW);
+            http_response_code(429);
+            echo json_encode([
+                'status' => 'error',
+                'message' => 'Too Many Requests: 连续 ' . AUTH_FAIL_LIMIT . ' 次 Token 错误，请 ' . AUTH_FAIL_WINDOW . ' 秒后重试。注意：使用正确 Token 不受此限制。'
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
         }
+        auth_fail_state($clientIp, 'record');
+    }
 
         // If accessed directly from a browser without token, show a friendly guide page instead of raw 401
         $accept = isset($_SERVER['HTTP_ACCEPT']) ? $_SERVER['HTTP_ACCEPT'] : '';
@@ -434,10 +444,6 @@ function verify_auth() {
             'message' => 'Unauthorized: Invalid or missing API Token.'
         ], JSON_UNESCAPED_UNICODE);
         exit;
-    }
-
-    // 认证通过，清零该 IP 的失败计数
-    auth_fail_state($clientIp, 'clear');
 }
 
 verify_auth();
