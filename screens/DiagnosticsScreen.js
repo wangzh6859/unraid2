@@ -10,8 +10,9 @@ import {
 import { useTheme } from '../ThemeContext';
 import { apiFetchJson, getRequestLog, clearRequestLog, resetNetworkPool } from '../utils/apiClient';
 import { BUNDLED_API_VERSION } from '../utils/bundledApi';
+import appConfig from '../app.json';
 
-const APP_VERSION = require('../app.json').expo.version;
+const APP_VERSION = appConfig.expo.version;
 
 function actionOf(url) {
   const m = String(url || '').match(/[?&]action=([^&]+)/);
