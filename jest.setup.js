@@ -105,13 +105,7 @@ jest.mock('@react-navigation/native', () => {
   };
 });
 
-// 网络请求：一律返回空成功响应，页面渲染不应依赖真实服务器
-global.fetch = jest.fn(() =>
-  Promise.resolve({
-    ok: true,
-    status: 200,
-    headers: { get: () => null },
-    json: () => Promise.resolve({}),
-    text: () => Promise.resolve('{}'),
-  })
-);
+// 网络请求的打桩放在测试文件里做（见 __tests__/screens.smoke.test.js）。
+// 原因：utils/apiClient.js 在模块加载时会把 global.fetch 包一层拦截器，
+// 真正的请求最终走 global._originalFetch，所以必须成对替换这两个引用，
+// 而且要在每个用例的 beforeEach 里替换，放在这里会被 RN 的 fetch polyfill 覆盖。

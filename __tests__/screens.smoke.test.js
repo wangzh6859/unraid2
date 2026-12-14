@@ -29,6 +29,35 @@ import MemoryDetailsScreen from '../screens/MemoryDetailsScreen';
 import GpuDetailsScreen from '../screens/GpuDetailsScreen';
 import NetworkDetailsScreen from '../screens/NetworkDetailsScreen';
 
+/**
+ * 安装一个假的 fetch。
+ *
+ * 必须同时覆盖 global.fetch 和 global._originalFetch：
+ * utils/apiClient.js 在模块加载时把 global.fetch 包了一层拦截器，
+ * 真实请求最终落到 global._originalFetch 上。只改前者不会生效。
+ *
+ * 也不能放在 jest.setup.js 里——那个阶段赋值会被 RN 的 fetch polyfill 覆盖。
+ */
+function installFetch(handler) {
+  const impl = jest.fn((url) => {
+    const body = handler ? handler(String(url)) : {};
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: () => Promise.resolve(body),
+      text: () => Promise.resolve(JSON.stringify(body)),
+    });
+  });
+  global.fetch = impl;
+  global._originalFetch = impl;
+  return impl;
+}
+
+beforeEach(() => {
+  installFetch(null);
+});
+
 // 最小可用的导航桩
 const navigation = {
   navigate: jest.fn(),
@@ -106,28 +135,19 @@ describe('SmartDetailsScreen 回归用例', () => {
 
     // 2) 让 smart_info 返回一份「没有温度字段」的诊断结果，模拟待机硬盘。
     //    指标区只在 parsed 存在时才渲染，所以这里必须给 parsed。
-    global.fetch.mockImplementation((url) => {
-      const isSmart = String(url).includes('action=smart_info');
-      const body = isSmart
-        ? {
-            status: 'success',
-            data: 'SMART overall-health self-assessment test result: PASSED',
-            parsed: {
-              model: 'TEST DISK',
-              capacity: '4000787030016',
-              device_type: 'sat',
-              health: 'PASSED',
-              // 故意不提供 temp
-            },
-          }
-        : {};
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        json: () => Promise.resolve(body),
-        text: () => Promise.resolve('{}'),
-      });
+    installFetch((url) => {
+      if (!url.includes('action=smart_info')) return {};
+      return {
+        status: 'success',
+        data: 'SMART overall-health self-assessment test result: PASSED',
+        parsed: {
+          model: 'TEST DISK',
+          capacity: '4000787030016',
+          device_type: 'sat',
+          health: 'PASSED',
+          // 故意不提供 temp
+        },
+      };
     });
 
     let tree;
