@@ -14,6 +14,7 @@
 
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ThemeProvider } from '../ThemeContext';
 
 import DashboardScreen from '../screens/DashboardScreen';
@@ -99,7 +100,36 @@ describe.each(CASES)('%s', (_label, Screen, props) => {
 
 describe('SmartDetailsScreen 回归用例', () => {
   it('硬盘待机、读不到温度时不应崩溃（曾因访问未定义的 disk.temp 红屏）', async () => {
-    // fetch 已全局打桩为空对象，等价于 smartctl 未返回温度字段
+    // 1) 必须已配置服务器，否则页面会走「未配置」空状态，压根不渲染指标区
+    await AsyncStorage.setItem('@server_url', 'http://192.168.1.100');
+    await AsyncStorage.setItem('@api_token', 'test-token');
+
+    // 2) 让 smart_info 返回一份「没有温度字段」的诊断结果，模拟待机硬盘。
+    //    指标区只在 parsed 存在时才渲染，所以这里必须给 parsed。
+    global.fetch.mockImplementation((url) => {
+      const isSmart = String(url).includes('action=smart_info');
+      const body = isSmart
+        ? {
+            status: 'success',
+            data: 'SMART overall-health self-assessment test result: PASSED',
+            parsed: {
+              model: 'TEST DISK',
+              capacity: '4000787030016',
+              device_type: 'sat',
+              health: 'PASSED',
+              // 故意不提供 temp
+            },
+          }
+        : {};
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: () => Promise.resolve(body),
+        text: () => Promise.resolve('{}'),
+      });
+    });
+
     let tree;
     await act(async () => {
       tree = renderer.create(
