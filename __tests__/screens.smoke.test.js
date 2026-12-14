@@ -45,6 +45,24 @@ const navigation = {
 
 const route = (params = {}) => ({ key: 'mock', name: 'Mock', params });
 
+/**
+ * 递归收集渲染树中的文本节点。
+ * 不能直接 JSON.stringify 整棵树——React Native 的 props 含循环引用。
+ */
+function collectText(node, out = []) {
+  if (node == null) return out;
+  if (typeof node === 'string') {
+    out.push(node);
+    return out;
+  }
+  if (Array.isArray(node)) {
+    node.forEach((n) => collectText(n, out));
+    return out;
+  }
+  if (node.children) collectText(node.children, out);
+  return out;
+}
+
 const CASES = [
   ['DashboardScreen 仪表盘', DashboardScreen, { navigation }],
   ['SettingsScreen 设置', SettingsScreen, { navigation }],
@@ -92,8 +110,10 @@ describe('SmartDetailsScreen 回归用例', () => {
       await Promise.resolve();
     });
 
-    const json = JSON.stringify(tree.toJSON());
-    expect(json).toContain('待机 / 未知');
+    // 注意：不能对整个渲染树做 JSON.stringify，RN 的 props 里存在循环引用。
+    // 这里只递归收集文本节点做断言。
+    const texts = collectText(tree.toJSON()).join(' ');
+    expect(texts).toContain('待机 / 未知');
     await act(async () => {
       tree.unmount();
     });

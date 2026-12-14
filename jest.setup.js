@@ -89,6 +89,22 @@ jest.mock('expo-av', () => ({
   ResizeMode: { CONTAIN: 'contain', COVER: 'cover' },
 }));
 
+// 导航 Hook：页面大量使用 useFocusEffect（21 处），它依赖 NavigationContainer
+// 上下文。冒烟测试只关心「渲染会不会崩」，所以把它降级成普通 useEffect。
+jest.mock('@react-navigation/native', () => {
+  const React = require('react');
+  const actual = jest.requireActual('@react-navigation/native');
+  return {
+    ...actual,
+    useFocusEffect: (callback) => {
+      React.useEffect(() => {
+        const cleanup = callback();
+        return typeof cleanup === 'function' ? cleanup : undefined;
+      }, [callback]);
+    },
+  };
+});
+
 // 网络请求：一律返回空成功响应，页面渲染不应依赖真实服务器
 global.fetch = jest.fn(() =>
   Promise.resolve({
