@@ -2,7 +2,7 @@ import { NativeModules, AppState } from 'react-native';
 
 // -------------------------------------------------------------
 // 全局标记：拦截器用它保存原始 fetch，避免包装后递归调用自身。
-// 测试文件会成对替换 global.fetch 与 global._originalFetch。
+// 测试文件会成对替换 globalThis.fetch 与 globalThis._originalFetch。
 // -------------------------------------------------------------
 declare global {
   // eslint-disable-next-line no-var
@@ -128,7 +128,7 @@ export async function apiFetch(
     }
 
     try {
-      const rawFetch = global._originalFetch || fetch;
+      const rawFetch = globalThis._originalFetch || fetch;
       const res: any = await rawFetch(finalUrl, {
         ...options,
         headers: mergedHeaders,
@@ -231,9 +231,9 @@ export async function apiFetchJson(
  * 所有 api.php 请求都走 apiFetch，以获得超时、重试与连接池重置能力。
  */
 export function installApiNetworkInterceptor(): void {
-  if (global._apiNetworkInterceptorInstalled) return;
-  global._apiNetworkInterceptorInstalled = true;
-  global._originalFetch = global.fetch;
+  if (globalThis._apiNetworkInterceptorInstalled) return;
+  globalThis._apiNetworkInterceptorInstalled = true;
+  globalThis._originalFetch = globalThis.fetch;
 
   const wrappedFetch = async function (input: any, init: any = {}): Promise<any> {
     const urlStr = typeof input === 'string' ? input : (input?.url || '');
@@ -241,10 +241,10 @@ export function installApiNetworkInterceptor(): void {
       // It's a backend Unraid API call: route through resilient apiFetch
       return apiFetch(urlStr, init, 6000, 1);
     }
-    return global._originalFetch!(input, init);
+    return globalThis._originalFetch!(input, init);
   };
 
-  global.fetch = wrappedFetch as typeof fetch;
+  globalThis.fetch = wrappedFetch as typeof fetch;
 }
 
 // Auto-install interceptor on import so all screens benefit automatically
